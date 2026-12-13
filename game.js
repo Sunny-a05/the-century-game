@@ -43,7 +43,7 @@
 
   function post(s, e) {
     s.feed.push(Object.assign({ ts: Date.now() }, e));
-    if (s.feed.length > 250) s.feed.splice(0, s.feed.length - 250);
+    if (s.feed.length > 600) s.feed.splice(0, s.feed.length - 600);
   }
 
   function newRoom(id, name) {

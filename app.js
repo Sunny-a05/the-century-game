@@ -35,12 +35,20 @@
     return true;
   }
   async function saveRoom(c, st, v) {
-    const r = await fetch(`${base}?code=eq.${c}&version=eq.${v}`, {
+    const r = await fetch(`${base}?code=eq.${c}&version=eq.${v}&select=version`, {
       method: "PATCH", headers: { ...H, Prefer: "return=representation" },
       body: JSON.stringify({ state: st, version: v + 1, updated_at: new Date().toISOString() })
     });
     if (!r.ok) throw new Error("net");
     return (await r.json()).length > 0;
+  }
+
+  function logChat(text) {
+    const me = G.P(state, myId);
+    fetch(`${C.SUPABASE_URL}/rest/v1/chat_log`, {
+      method: "POST", headers: { ...H, Prefer: "return=minimal" },
+      body: JSON.stringify({ code, player_id: myId, name: me ? me.name : myName, text: text.slice(0, 500) })
+    }).catch(() => { });
   }
 
   async function act(a) {
@@ -66,9 +74,14 @@
     clearTimeout(pollT);
     if (!code) return;
     try {
-      const row = await getRoom(code);
+      const r = await fetch(`${base}?code=eq.${code}&select=version`, { headers: H, cache: "no-store" });
+      if (!r.ok) throw new Error("net");
+      const v = ((await r.json())[0] || {}).version;
       setOnline(true);
-      if (row && row.version !== version && !busy) { state = row.state; version = row.version; render(); }
+      if (v && v !== version && !busy) {
+        const row = await getRoom(code);
+        if (row && row.version !== version && !busy) { state = row.state; version = row.version; render(); }
+      }
     } catch { setOnline(false); }
     pollT = setTimeout(poll, document.hidden ? 5000 : C.POLL_MS);
   }
@@ -183,7 +196,8 @@
       e.preventDefault();
       const t = $("#msg").value.trim(); if (!t) return;
       $("#msg").value = "";
-      if (!(await act({ type: "chat", text: t }))) $("#msg").value = t;
+      if (!(await act({ type: "chat", text: t }))) { $("#msg").value = t; return; }
+      logChat(t);
     };
     $("#stage").addEventListener("click", onStageClick);
     $("#stage").addEventListener("input", onStageInput);

@@ -64,6 +64,21 @@ body{background:var(--panel)}
 .pace div{flex:1;max-width:60px;background:var(--ink);min-height:2px;position:relative}
 .pace div span{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap}
 .pacel{display:flex;gap:4px;font-size:11px;color:var(--soft)}.pacel span{flex:1;text-align:center}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+@media(max-width:1100px){.main{grid-template-columns:minmax(0,1fr)}}
+.allchat{position:sticky;top:12px;background:var(--bg);border:2px solid var(--ink);border-radius:14px;display:flex;flex-direction:column;max-height:calc(100vh - 24px);min-height:320px}
+@media(max-width:1100px){.allchat{position:static;max-height:70vh}}
+.ach{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--ink)}
+.ach b{flex:1;font-size:18px}.ach select{width:auto;margin:0;padding:6px 8px;font-size:14px}.ach .btn{margin:0}
+.allchat .feed{overflow-y:auto;flex:1;background:var(--panel);border-radius:0 0 12px 12px}
+.rtag{font:800 11px Inter,Arial,sans-serif;border:1.5px solid var(--ink);border-radius:10px;padding:1px 6px;margin-right:6px;letter-spacing:.06em;cursor:pointer;background:var(--bg);color:var(--ink)}
+.last{font-size:13px;border-top:1px solid var(--ink);padding-top:6px;display:grid;gap:2px}
+.last p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:30px;overflow:hidden}
+.seg button{border:0;background:var(--bg);font:600 14px Inter,Arial,sans-serif;padding:8px 12px;min-height:40px;cursor:pointer;color:var(--ink)}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.dchat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.dchat h3{margin:0;flex:1}.dchat .btn{margin:0}
 .note2{font-size:13px;color:var(--soft);margin-top:12px}
 </style>
 </head>
@@ -80,9 +95,16 @@ body{background:var(--panel)}
     <span class="live" id="live">Loading…</span>
   </header>
   <section class="kpis" id="kpis"></section>
-  <section class="grid" id="grid"></section>
-  <section id="detail"></section>
-  <p class="note2">Read-only. Refreshes every 3 seconds. Proposals marked "hidden" are not yet visible to players.</p>
+  <div class="main">
+    <div><section class="grid" id="grid"></section><section id="detail"></section></div>
+    <aside class="allchat" aria-label="All chat">
+      <div class="ach"><b>All chat</b>
+        <select id="chatRoom" aria-label="Filter chat by room"><option value="">All rooms</option></select>
+        <button class="btn ghost sm" id="dlAll">Download .csv</button></div>
+      <ol class="feed" id="allchat"></ol>
+    </aside>
+  </div>
+  <p class="note2">Read-only. Refreshes every 3 seconds. Chat messages sent from now on are also kept in a full log, so long games never lose early messages. Proposals marked "hidden" are not yet visible to players.</p>
 </div>
 <p id="toast" class="toast" role="status" hidden></p>
 <script src="config.js"></script>
@@ -95,7 +117,7 @@ body{background:var(--panel)}
   const VK = ["T", "M", "H"], VNAME = { T: "Time", M: "Money", H: "Health" };
   const PH = { lobby: "Lobby", setup: "Setup", qa: "Questions", write: "Writing", pitch: "Pitch & debate", shift: "World Shift", end: "Finished" };
   const STALE_MIN = 5;
-  let tm, rooms = [], sel = (location.hash.slice(1) || "").toUpperCase(), lastSig = "";
+  let chats = [], chatMode = "all", tm, rooms = [], sel = (location.hash.slice(1) || "").toUpperCase(), lastSig = "";
 
   const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`; };
   const clock = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -112,6 +134,9 @@ body{background:var(--panel)}
       const res = await fetch(q, { headers: { apikey: C.SUPABASE_KEY }, cache: "no-store" });
       if (!res.ok) throw new Error(res.status);
       rooms = (await res.json()).map(x => ({ ...x, t: Date.parse(x.updated_at) }));
+      let cq = `${C.SUPABASE_URL}/rest/v1/chat_log?select=id,code,name,text,created_at,player_id&order=created_at.desc&limit=1000`;
+      if (r !== "all") cq += `&created_at=gte.${encodeURIComponent((r === "hour" ? new Date(Date.now() - 3600e3) : (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })()).toISOString())}`;
+      try { const cr = await fetch(cq, { headers: { apikey: C.SUPABASE_KEY }, cache: "no-store" }); if (cr.ok) chats = (await cr.json()).reverse().map(m => ({ ...m, ts: Date.parse(m.created_at) })); } catch { }
       $("#live").innerHTML = `Updated <b>${new Date().toLocaleTimeString()}</b>`;
       render();
     } catch { $("#live").textContent = "Can't reach the database. Retrying…"; }
@@ -137,7 +162,7 @@ body{background:var(--panel)}
   }
 
   function render() {
-    const sig = rooms.map(r => r.code + r.version).join() + sel + Math.floor(Date.now() / 15000);
+    const sig = rooms.map(r => r.code + r.version).join() + sel + chatMode + "|" + chats.length + (chats.length ? chats[chats.length - 1].id : "") + Math.floor(Date.now() / 15000);
     if (sig === lastSig) return; lastSig = sig;
     const playing = rooms.filter(r => !["lobby", "end"].includes(r.state.phase));
     const people = rooms.reduce((a, r) => a + r.state.players.length, 0);
@@ -152,6 +177,52 @@ body{background:var(--panel)}
     $("#grid").innerHTML = rooms.length ? rooms.map(r => card(r)).join("") :
       `<div class="empty"><b>No rooms yet.</b><p class="soft">Rooms appear here as soon as someone taps Create a new room.</p></div>`;
     renderDetail();
+    renderAllChat();
+  }
+
+  // every player message for a room: the complete chat log, or the room's own feed for older rooms
+  function messagesOf(code) {
+    const log = chats.filter(m => m.code === code);
+    if (log.length) return log.map(m => ({ ts: m.ts, name: m.name, text: m.text }));
+    const r = rooms.find(x => x.code === code);
+    return r ? r.state.feed.filter(e => e.k === "chat").map(e => ({ ts: e.ts, name: e.name, text: e.text })) : [];
+  }
+
+  function allMessages(only) {
+    const codes = only ? [only] : [...new Set(rooms.map(r => r.code).concat(chats.map(m => m.code)))];
+    return codes.flatMap(c => messagesOf(c).map(m => ({ ...m, code: c }))).sort((a, b) => a.ts - b.ts);
+  }
+
+  function renderAllChat() {
+    const selEl = $("#chatRoom"), cur = selEl.value;
+    const codes = [...new Set(rooms.map(r => r.code).concat(chats.map(m => m.code)))].sort();
+    const opts = `<option value="">All rooms</option>` + codes.map(c => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("");
+    if (selEl.dataset.opts !== opts) { selEl.innerHTML = opts; selEl.dataset.opts = opts; selEl.value = cur; }
+    const list = allMessages(cur).slice(-400);
+    const f = $("#allchat"), atEnd = f.scrollHeight - f.scrollTop - f.clientHeight < 60;
+    f.innerHTML = list.length ? list.map(m => `<li class="msg"><b><button class="rtag" data-code="${esc(m.code)}" title="Open room ${esc(m.code)}">${esc(m.code)}</button><span class="ts">${clock(m.ts)}</span>${esc(m.name)}</b><p>${esc(m.text)}</p></li>`).join("")
+      : `<li class="sys">No messages yet.</li>`;
+    if (atEnd || f.dataset.first !== "1") { f.scrollTop = f.scrollHeight; f.dataset.first = "1"; }
+  }
+
+  function download(name, text, type) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  const csvCell = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  const stamp = t => new Date(t).toLocaleString();
+  function eventLine(e) {
+    const who = e.name ? `${e.name}: ` : "";
+    if (e.k === "chat") return `${who}${e.text}`;
+    if (e.k === "prop") return `PROPOSAL ${who}[${e.card}] Cause: ${e.cause} | Effect: ${e.effect}`;
+    if (e.k === "win") return `CHOSEN Year ${e.year}: ${e.name} [${e.card}] ${e.cause} -> ${e.effect}`;
+    if (e.k === "shift") return `WORLD SHIFT: ${e.title}. ${e.text}`;
+    if (e.k === "mile") return `MILESTONE: ${e.text}`;
+    if (e.k === "year") return `===== ${e.text} =====`;
+    if (e.k === "setup") return `SETUP Life Direction: ${e.dir} | Time ${e.coins.T} Money ${e.coins.M} Health ${e.coins.H} | Why: ${e.why || ""} | Milestones: ${e.milestones.map(m => `Y${m.y}-${m.y + 1} ${m.t}`).join("; ")}`;
+    return e.text || "";
   }
 
   function card(r) {
@@ -172,6 +243,7 @@ body{background:var(--panel)}
         <div class="minivals">${VK.map(k => `<div class="val"><span>${VNAME[k]} <b>${s.progress[k]}/${s.setup.coins[k]}</b></span><div class="sq">${squares(s.setup.coins[k], s.progress[k])}</div></div>`).join("")}</div>`
         : `<div class="soft">${host ? `${esc(host.name)} is the Host` : "No Host chosen yet"}</div>`}
       <div class="ppl">${ppl}</div>
+      ${(() => { const last = messagesOf(r.code).slice(-2); return last.length ? `<div class="last">${last.map(m => `<p><b>${esc(m.name)}:</b> ${esc(m.text)}</p>`).join("")}</div>` : ""; })()}
       <div class="meta"><span>${wait.length ? `Waiting for ${esc(wait.join(", "))}` : s.phase === "end" ? "Done" : "&nbsp;"}</span>
         <span>${stale ? `<span class="warn">quiet ${ago(r.t)}</span>` : `active ${ago(r.t)}`}</span></div>
     </button>`;
@@ -229,16 +301,39 @@ body{background:var(--panel)}
             </tbody></table></div>` : ""}
         </div>
         <div>
-          <h3>Group chat (${s.feed.length})</h3>
-          <div class="dfeed"><ol class="feed">${s.feed.map(feedItem).join("")}</ol></div>
+          <div class="dchat"><h3>Group chat</h3>
+            <div class="seg" role="group" aria-label="Chat view"><button data-mode="all" class="${chatMode === "all" ? "on" : ""}">Everything (${s.feed.length})</button><button data-mode="msgs" class="${chatMode === "msgs" ? "on" : ""}">Messages only (${messagesOf(r.code).length})</button></div>
+            <button class="btn ghost sm" id="dlRoom">Download</button></div>
+          <div class="dfeed"><ol class="feed">${chatMode === "msgs"
+            ? (messagesOf(r.code).map(m => `<li class="msg"><b><span class="ts">${clock(m.ts)}</span>${esc(m.name)}</b><p>${esc(m.text)}</p></li>`).join("") || `<li class="sys">No messages yet.</li>`)
+            : s.feed.map(feedItem).join("")}</ol></div>
         </div>
       </div>
     </div>`;
     const nf = el.querySelector(".dfeed");
     if (nf) nf.scrollTop = atEnd || keep == null ? nf.scrollHeight : keep;
+    el.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { chatMode = b.dataset.mode; lastSig = ""; render(); });
+    $("#dlRoom").onclick = () => {
+      const head = `The Century · room ${r.code} · downloaded ${stamp(Date.now())}\nPlayers: ${s.players.map(p => `${p.name}${p.id === s.hostId ? " (Host)" : ""}`).join(", ")}\n\n`;
+      const events = s.feed.map(e => `[${stamp(e.ts)}] ${eventLine(e)}`).join("\n");
+      const log = messagesOf(r.code).map(m => `[${stamp(m.ts)}] ${m.name}: ${m.text}`).join("\n");
+      download(`century-${r.code}.txt`, `${head}GAME TIMELINE\n${events}\n\nALL CHAT MESSAGES\n${log || "(none)"}\n`, "text/plain;charset=utf-8");
+    };
     $("#close").onclick = () => { sel = ""; history.replaceState(null, "", location.pathname); lastSig = ""; render(); };
   }
 
+  $("#chatRoom").onchange = () => { $("#allchat").dataset.first = ""; lastSig = ""; render(); };
+  $("#allchat").addEventListener("click", e => {
+    const b = e.target.closest(".rtag"); if (!b) return;
+    sel = b.dataset.code; history.replaceState(null, "", "#" + sel); lastSig = ""; render();
+    $("#detail").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("#dlAll").onclick = () => {
+    const cur = $("#chatRoom").value;
+    const list = allMessages(cur);
+    const rows = [["room", "time", "name", "message"]].concat(list.map(m => [m.code, stamp(m.ts), m.name, m.text]));
+    download(`century-chat${cur ? "-" + cur : ""}.csv`, "\ufeff" + rows.map(r => r.map(csvCell).join(",")).join("\n"), "text/csv;charset=utf-8");
+  };
   $("#grid").addEventListener("click", e => {
     const b = e.target.closest(".rc"); if (!b) return;
     sel = b.dataset.code; history.replaceState(null, "", "#" + sel); lastSig = ""; render();
