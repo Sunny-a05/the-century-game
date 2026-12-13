@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Century</title>
+<meta name="description" content="A 10-year future-life game for 2 to 6 players on their phones. One Host, up to five Life Coaches, one room code.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"><p class="loading">Loading…</p></div>
+<p id="toast" class="toast" role="status" hidden></p>
+
+<dialog id="rules" class="rules" aria-labelledby="rulesTitle">
+  <div class="rulesin">
+    <h2 id="rulesTitle">How to play</h2>
+    <p>A 10-year game about your future life. One round is one year.</p>
+    <h3>Who</h3>
+    <ul>
+      <li><b>Host:</b> the person whose future you play.</li>
+      <li><b>Life Coaches (1–5):</b> pitch what could happen to the Host each year.</li>
+    </ul>
+    <h3>Setup</h3>
+    <ol>
+      <li>The Host writes a Life Direction: one sentence about the life they're heading toward.</li>
+      <li>The Host splits 10 coins across Time, Money and Health and explains why. Coaches ask questions.</li>
+      <li>The Host plans 2–4 milestones, one per year at most. They can be moved later.</li>
+      <li>Each coach gets 9 cards plus one random mystery card.</li>
+    </ol>
+    <h3>Each year</h3>
+    <ol>
+      <li>Each coach picks a card and writes a Cause and an Effect. They're revealed together.</li>
+      <li>Pitch for 1 minute each, then debate for 3.</li>
+      <li>The Host chooses one future. That coach gets 1 point, and the Host gets +1 in the card's value.</li>
+      <li>Every played card is used up, chosen or not.</li>
+    </ol>
+    <p>Before Year 4 and Year 8, a World Shift hits. Talk it through. The Host may change their milestones.</p>
+    <h3>How wild should it be?</h3>
+    <dl class="levels">
+      <dt><span class="chip l1"><b>1</b> Probable</span></dt><dd>What usually happens on this path. <span class="soft">e.g. You work long hours in your first years abroad and call home less.</span></dd>
+      <dt><span class="chip l2"><b>2</b> Plausible</span></dt><dd>What could happen if something shifts: a trend, a chance, a bold choice. <span class="soft">e.g. The exchange rate jumps and your savings are worth double back home.</span></dd>
+      <dt><span class="chip l3"><b>3</b> Possible / Preposterous</span></dt><dd>Wild and life-flipping, but still a story. <span class="soft">e.g. You take a year-long job at a research station in Antarctica.</span></dd>
+    </dl>
+    <p>The Cause and the Effect must both match the card's level.</p>
+    <h3>Winning</h3>
+    <ul>
+      <li>The Host wins if their final Time, Money and Health match their 10 coins.</li>
+      <li>The coach whose futures were chosen most wins.</li>
+    </ul>
+    <button id="rulesClose" class="btn">Got it</button>
+  </div>
+</dialog>
+
+<script src="config.js"></script>
+<script src="game.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
