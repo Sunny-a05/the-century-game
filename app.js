@@ -16,7 +16,8 @@
   let myId = store.get(K("id"));
   if (!myId) { myId = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)); store.set(K("id"), myId); }
   let myName = store.get(K("name")) || (new URLSearchParams(location.search).get("n") || "").slice(0, 24);
-  let code = null, state = null, version = 0, lastKey = "", lastFeed = "", busy = false, pollT = null, confirmPick = null;
+  let code = null, state = null, version = 0, lastKey = "", lastFeed = "", busy = false, pollT = null, confirmPick = null, confirmClaim = null;
+  let chatIO = null, chatVisible = true, chatSeenTs = 0;
   const draft = {};
   const app = $("#app");
 
@@ -174,6 +175,7 @@
       </header>
       <p id="net" class="net" hidden>Reconnecting…</p>
       <section id="life" class="life"></section>
+      <button id="toChat" class="tochat" hidden>Chat <b id="unread" hidden></b></button>
       <main class="cols">
         <section class="stage"><div id="status" class="status"></div><div id="stage"></div></section>
         <aside class="chat" aria-label="Group chat">
@@ -187,6 +189,12 @@
       </main>
     </div>`;
     $("#leave").onclick = () => { if (confirmLeave()) leave(); };
+    $("#toChat").onclick = () => $(".chat").scrollIntoView({ behavior: "smooth", block: "end" });
+    if (chatIO) chatIO.disconnect();
+    if ("IntersectionObserver" in window) {
+      chatIO = new IntersectionObserver(([e]) => { chatVisible = e.isIntersecting; if (chatVisible) markChatSeen(); updateChatBtn(); }, { threshold: 0.2 });
+      chatIO.observe($("#feed"));
+    }
     $("#rulesBtn").onclick = openRules;
     $("#codeBtn").onclick = async () => {
       const url = location.origin + location.pathname + "#" + code;
@@ -208,6 +216,21 @@
     leaveArm = Date.now(); toast("Tap again to leave the room. You can rejoin with the code."); return false;
   }
 
+  // phones stack the chat under the game, so a floating button jumps to it and counts new messages
+  const stacked = window.matchMedia("(max-width: 860px)");
+  function markChatSeen() { if (state && state.feed.length) chatSeenTs = state.feed[state.feed.length - 1].ts; }
+  function updateChatBtn() {
+    const b = $("#toChat"); if (!b || !state) return;
+    if (chatVisible) markChatSeen();
+    const n = state.feed.filter(e => e.k === "chat" && e.who !== myId && e.ts > chatSeenTs).length;
+    const show = stacked.matches && !chatVisible;
+    b.hidden = !show;
+    const u = $("#unread"); u.hidden = !n; u.textContent = n > 9 ? "9+" : n;
+    b.setAttribute("aria-label", n ? `Chat, ${n} new` : "Chat");
+    document.body.classList.toggle("has-tochat", show);
+  }
+  stacked.addEventListener && stacked.addEventListener("change", updateChatBtn);
+
   // ---------------------------------------------------------------- render
   function role() {
     const me = G.P(state, myId);
@@ -226,6 +249,7 @@
       shift: `World Shift · before Year ${s.year}`, end: "The end"
     }[s.phase] || "";
     renderLife(s);
+    $("#life").onclick = () => $("#life").classList.toggle("open");
     renderStatus(s, r, host);
     const mySub = s.subs[myId];
     const key = [s.phase, s.year, r, s.hostId,
@@ -234,8 +258,9 @@
       s.phase === "pitch" ? Object.keys(s.subs).join() : "",
       s.phase === "end" ? s.history.length : "",
       s.phase === "setup" && r !== "host" ? "" : ""].join("|");
-    if (key !== lastKey) { lastKey = key; confirmPick = null; renderStage(); }
+    if (key !== lastKey) { lastKey = key; confirmPick = null; confirmClaim = null; renderStage(); }
     renderFeed(s);
+    updateChatBtn();
   }
 
   function squares(target, lived) {
@@ -253,7 +278,7 @@
     el.innerHTML = `
       <div class="dir"><span class="soft">${esc(host ? host.name : "Host")}'s Life Direction</span><b>${esc(s.setup.dir)}</b></div>
       <div class="vals">${VK.map(k => `<div class="val"><span>${VNAME[k]} <b>${s.progress[k]}/${s.setup.coins[k]}</b></span><div class="sq">${squares(s.setup.coins[k], s.progress[k])}</div></div>`).join("")}</div>
-      <div class="mss"><span class="soft">Milestones</span>${s.setup.milestones.map(m => `<span class="ms ${m.y < s.year ? "done" : ""}">Y${m.y}→${m.y + 1} ${esc(m.t)}</span>`).join("") || `<span class="soft">none</span>`}${next.length ? "" : ""}</div>`;
+      <div class="mss"><span class="soft">Milestones</span>${s.setup.milestones.map(m => `<span class="ms ${s.phase === "end" || m.y < s.year - (s.phase === "shift" ? 1 : 0) ? "done" : ""}">Y${m.y}→${m.y + 1} ${esc(m.t)}</span>`).join("") || `<span class="soft">none</span>`}${next.length ? "" : ""}</div>`;
   }
 
   function renderStatus(s, r, host) {
@@ -417,8 +442,8 @@
         <div class="timers"><button class="btn ghost sm" data-act="timer" data-l="Pitch" data-s="${C.PITCH_SECONDS}">Pitch ${C.PITCH_SECONDS / 60} min</button>
         <button class="btn ghost sm" data-act="timer" data-l="Debate" data-s="${C.DEBATE_SECONDS}">Debate ${C.DEBATE_SECONDS / 60} min</button>
         <button class="btn ghost sm" data-act="timer" data-s="0">Stop timer</button></div>
+        ${r === "host" ? `<p class="note">You still need: ${VK.map(k => `${VNAME[k]} <b>${Math.max(0, s.setup.coins[k] - s.progress[k])}</b>`).join(" · ")}</p>` : ""}
         <div class="props">${ids.map(id => proposal(id, s.subs[id], { pick: r === "host" })).join("")}</div>
-        ${r === "host" ? `<p class="note">You still need: ${VK.map(k => `${VNAME[k]} ${Math.max(0, s.setup.coins[k] - s.progress[k])}`).join(" · ")}</p>` : ""}
       </div>`;
     }
 
@@ -461,6 +486,14 @@
       </div>`;
     }
 
+    if (r === "watch" && s.phase !== "lobby") {
+      const seats = s.players.filter(p => !p.spectator);
+      h = `<div class="panel claim">
+        <h2>You're watching</h2>
+        <p>The game had already started when you joined. Were you already playing on another phone or browser? Tap your name to get your seat back.</p>
+        <div class="seats">${seats.map(p => `<button class="btn ghost sm" data-act="claim" data-id="${esc(p.id)}">${confirmClaim === p.id ? `Tap again: I'm ${esc(p.name)}` : `I'm ${esc(p.name)}`}${p.id === s.hostId ? " (Host)" : ""}</button>`).join("")}</div>
+      </div>` + h;
+    }
     el.innerHTML = h;
   }
 
@@ -541,11 +574,21 @@
     }
     if (a === "shiftDone") { if (await act({ type: "shiftDone", ms: draft.sh.ms })) draft.sh = null; return; }
     if (a === "again") return act({ type: "again" });
+    if (a === "claim") {
+      if (confirmClaim !== b.dataset.id) { confirmClaim = b.dataset.id; return renderStage(); }
+      confirmClaim = null;
+      const t = G.P(state, b.dataset.id);
+      if (await act({ type: "claim", target: b.dataset.id }) && t) { myName = t.name; store.set(K("name"), myName); toast(`Welcome back, ${t.name}.`); }
+      return;
+    }
   }
 
   // ---------------------------------------------------------------- rules
   function openRules() { const d = $("#rules"); if (d.showModal) d.showModal(); else d.setAttribute("open", ""); }
-  $("#rulesClose").onclick = () => { const d = $("#rules"); if (d.close) d.close(); else d.removeAttribute("open"); };
+  const closeRules = () => { const d = $("#rules"); if (d.close) d.close(); else d.removeAttribute("open"); };
+  $("#rulesClose").onclick = closeRules;
+  if ($("#rulesX")) $("#rulesX").onclick = closeRules;
+  $("#rules").addEventListener("click", e => { if (e.target.id === "rules") closeRules(); });
 
   window.addEventListener("hashchange", () => {
     const c = location.hash.slice(1).toUpperCase();

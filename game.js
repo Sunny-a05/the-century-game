@@ -117,6 +117,23 @@
         post(s, { k: "sys", text: `${name} joined${p.spectator ? " to watch" : ""}.` });
         return s;
       }
+      case "claim": {
+        // A player who switched phone or browser takes their seat back.
+        if (s.phase === "lobby") fail("The game hasn't started. Just join.");
+        if (me && !me.spectator) fail("You already have a seat.");
+        const t = P(s, a.target);
+        if (!t || t.spectator) fail("That seat isn't available.");
+        const old = t.id, nu = a.by;
+        s.players = s.players.filter(p => p.id !== nu);
+        t.id = nu;
+        if (s.hostId === old) s.hostId = nu;
+        if (s.creator === old) s.creator = nu;
+        if (s.subs[old]) { s.subs[nu] = s.subs[old]; delete s.subs[old]; }
+        s.history.forEach(h => { if (h.who === old) h.who = nu; });
+        s.feed.forEach(e => { if (e.who === old) e.who = nu; });
+        post(s, { k: "sys", text: `${t.name} is back on another device.` });
+        return s;
+      }
       case "setHost": {
         if (s.phase !== "lobby") fail("The Host is set once the game starts.");
         if (!player || !P(s, a.target)) fail("Player not found.");
